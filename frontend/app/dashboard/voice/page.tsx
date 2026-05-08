@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { voiceApi } from "@/lib/api";
 import { formatDate, formatDuration, cn } from "@/lib/utils";
@@ -34,14 +34,31 @@ export default function VoicePage() {
     onError: (err: any) => toast.error(err?.response?.data?.detail || "Call failed"),
   });
 
-  const webCallMutation = useMutation({
-    mutationFn: () => voiceApi.webCall({}),
-    onSuccess: (res) => {
-      setActiveCall(res.data);
-      toast.success("Web voice session started");
-    },
-    onError: () => toast.error("Failed to start web call. Check VAPI configuration."),
-  });
+  const vapiRef = useRef<any>(null);
+  const [webCallActive, setWebCallActive] = useState(false);
+
+  const startWebCall = async () => {
+    try {
+      const Vapi = (await import("@vapi-ai/web")).default;
+      const publicKey = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY;
+      const assistantId = process.env.NEXT_PUBLIC_VAPI_ASSISTANT_ID || "ec254347-c644-4ccd-b933-a2b66e1bdae6";
+      if (!publicKey) { toast.error("VAPI public key not configured"); return; }
+      const vapi = new Vapi(publicKey);
+      vapiRef.current = vapi;
+      vapi.on("call-end", () => { setWebCallActive(false); toast("Call ended"); });
+      vapi.on("error", (e: any) => { toast.error("Call error: " + (e?.message || "unknown")); setWebCallActive(false); });
+      await vapi.start(assistantId);
+      setWebCallActive(true);
+      toast.success("Web voice session started — speak now!");
+    } catch (e: any) {
+      toast.error("Failed to start call: " + (e?.message || "unknown"));
+    }
+  };
+
+  const stopWebCall = () => {
+    vapiRef.current?.stop();
+    setWebCallActive(false);
+  };
 
   const calls = callsData?.calls || [];
 
@@ -152,16 +169,14 @@ export default function VoicePage() {
             <div className="border-t border-slate-100 pt-4">
               <p className="text-xs text-slate-500 mb-3">Or start an in-browser voice session</p>
               <button
-                onClick={() => webCallMutation.mutate()}
-                disabled={webCallMutation.isPending || !!activeCall}
-                className="w-full flex items-center justify-center gap-2 border border-slate-200 hover:border-blue-400 hover:bg-blue-50 disabled:opacity-50 text-slate-700 hover:text-blue-700 py-2.5 rounded-xl text-sm font-medium transition"
+                onClick={webCallActive ? stopWebCall : startWebCall}
+                className={`w-full flex items-center justify-center gap-2 border py-2.5 rounded-xl text-sm font-medium transition ${webCallActive ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100" : "border-slate-200 hover:border-blue-400 hover:bg-blue-50 text-slate-700 hover:text-blue-700"}`}
               >
-                {webCallMutation.isPending ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                {webCallActive ? (
+                  <><PhoneOff className="w-4 h-4" /> End Web Call</>
                 ) : (
-                  <Volume2 className="w-4 h-4" />
+                  <><Volume2 className="w-4 h-4" /> Web Call Session</>
                 )}
-                Web Call Session
               </button>
             </div>
           </div>
